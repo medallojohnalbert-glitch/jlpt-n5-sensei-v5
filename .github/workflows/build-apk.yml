@@ -22,58 +22,89 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.1'
 
-      - name: Extract Android project ZIP
+      - name: Extract all project ZIP files
+        shell: bash
         run: |
-          echo "Files in repository:"
-          ls -la
-
-          ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No ZIP file found."
-            exit 1
-          fi
-
-          echo "Found ZIP: $ZIP_FILE"
+          set -e
 
           mkdir -p extracted
-          unzip -o "$ZIP_FILE" -d extracted
 
-          echo "Extracted files:"
-          find extracted -maxdepth 5 -type f | sort | head -200
+          echo "Searching for ZIP files..."
+
+          for zip in $(find . -type f -name "*.zip"); do
+            echo "Extracting: $zip"
+            unzip -o "$zip" -d extracted
+          done
+
+          echo ""
+          echo "Searching for Android project..."
+
+          find extracted -type f \( \
+            -name "settings.gradle" -o \
+            -name "settings.gradle.kts" \
+          \) -print
 
       - name: Locate Android project
+        shell: bash
         run: |
-          GRADLEW=$(find extracted -type f -name "gradlew" | head -n 1)
+          set -e
 
-          if [ -z "$GRADLEW" ]; then
-            echo "ERROR: gradlew was not found."
-            echo "Searching for Gradle build files:"
-            find extracted -type f \( -name "build.gradle" -o -name "build.gradle.kts" \)
+          SETTINGS=$(find extracted -type f \( \
+            -name "settings.gradle" -o \
+            -name "settings.gradle.kts" \
+          \) | head -n 1)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: Android settings.gradle was not found."
+            echo ""
+            echo "Extracted files:"
+            find extracted -maxdepth 6 -type f | sort
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$GRADLEW")
+          PROJECT_DIR=$(dirname "$SETTINGS")
 
-          echo "Android project found at:"
+          echo "Android project found:"
           echo "$PROJECT_DIR"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      - name: Build Android APK
+        shell: bash
         run: |
+          set -e
+
           cd "$PROJECT_DIR"
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+
+          echo "Building from:"
+          pwd
+
+          echo ""
+          echo "Project files:"
+          find . -maxdepth 3 -type f | sort
+
+          echo ""
+          echo "Gradle version:"
+          gradle --version
+
+          echo ""
+          echo "Building APK..."
+
+          gradle assembleDebug --stacktrace
 
       - name: Find APK
+        shell: bash
         run: |
           echo "Searching for APK..."
-          find . -type f -name "*.apk" -print
+
+          find extracted -type f -name "*.apk" -print
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: JLPT-N5-Sensei-V5-APK
-          path: "**/build/outputs/apk/debug/*.apk"
+          path: "extracted/**/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
